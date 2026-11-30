@@ -1,0 +1,16 @@
+# Cơ sở dữ liệu SQLite & file sao lưu
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# File tạm & hệ thống của Python / VS Code
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.vscode/
+.DS_Store
+Thumbs.db

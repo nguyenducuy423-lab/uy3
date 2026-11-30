@@ -1,0 +1,438 @@
+const WarehouseModule = {
+  chartInstance: null,
+
+  // Tab: Tồn kho sản phẩm / LOTNO + Biểu đồ trực quan
+  async renderInventory(container) {
+    try {
+      const data = await ApiClient.request("/api/inventory/lots");
+      const totalAvail = data.lots.reduce((s, x) => s + x.qty_available, 0);
+      const totalDmg = data.lots.reduce((s, x) => s + x.qty_damaged, 0);
+
+      container.innerHTML = `
+        <div class="space-y-5">
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="text-xs text-slate-500 font-medium">Tổng số lô (LOTNO)</div>
+              <div class="text-2xl font-bold text-slate-800 mt-1">${data.lots.length}</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="text-xs text-slate-500 font-medium">Tồn kho khả dụng</div>
+              <div class="text-2xl font-bold text-emerald-600 mt-1">${totalAvail.toLocaleString()} <span class="text-xs font-normal">pcs</span></div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="text-xs text-slate-500 font-medium">Hàng lỗi chờ Rework</div>
+              <div class="text-2xl font-bold text-rose-600 mt-1">${totalDmg.toLocaleString()} <span class="text-xs font-normal">pcs</span></div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="text-xs text-slate-500 font-medium">Chủng loại sản phẩm</div>
+              <div class="text-2xl font-bold text-blue-700 mt-1">${data.chart_data.length} <span class="text-xs font-normal">mã hàng</span></div>
+            </div>
+          </div>
+
+          <!-- Biểu đồ số liệu tồn kho theo sản phẩm -->
+          <div class="bg-white p-4 md:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-base font-bold text-slate-800">Biểu đồ số liệu tồn kho theo mã sản phẩm</h3>
+                <p class="text-xs text-slate-500">So sánh tổng nhập, tồn kho khả dụng và hàng hỏng theo từng mã hàng NISSEI</p>
+              </div>
+              <select id="chartTypeSelector" onchange="WarehouseModule.switchChartType()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-medium bg-slate-50">
+                <option value="bar">Biểu đồ cột (Bar Chart)</option>
+                <option value="doughnut">Biểu đồ tròn tỷ trọng (Doughnut)</option>
+              </select>
+            </div>
+            <div class="h-64 w-full">
+              <canvas id="inventoryChartCanvas"></canvas>
+            </div>
+          </div>
+
+          <!-- Bảng chi tiết LOTNO -->
+          <div class="bg-white p-4 md:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <h3 class="text-base font-bold text-slate-800 mb-3">Danh sách tồn kho chi tiết theo LOTNO</h3>
+            <div class="table-responsive border border-slate-200 rounded-lg">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Số LOTNO</th>
+                    <th>Mã sản phẩm</th>
+                    <th>Tên linh kiện</th>
+                    <th>Màu tem</th>
+                    <th>Tồn khả dụng</th>
+                    <th>Hàng hỏng</th>
+                    <th>Vị trí kệ</th>
+                    <th>Trạng thái QC</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${data.lots.map(l => `
+                    <tr>
+                      <td class="font-bold text-blue-700">${l.lot_no}</td>
+                      <td class="font-semibold">${l.part_code}</td>
+                      <td>${l.part_name || '-'}</td>
+                      <td><span class="badge text-white" style="background:${l.color_hex || '#475569'}">${l.label_color || '-'}</span></td>
+                      <td class="font-bold text-emerald-700">${l.qty_available.toLocaleString()} pcs</td>
+                      <td class="text-rose-600 font-semibold">${l.qty_damaged}</td>
+                      <td><span class="badge bg-slate-100 text-slate-700">${l.location}</span></td>
+                      <td><span class="badge ${l.qc_status === 'OK' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${l.qc_status}</span></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      this.cachedChartData = data.chart_data;
+      this.renderChart("bar");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+
+  switchChartType() {
+    const type = document.getElementById("chartTypeSelector").value;
+    this.renderChart(type);
+  },
+
+  renderChart(type) {
+    const ctx = document.getElementById("inventoryChartCanvas");
+    if (!ctx) return;
+    if (this.chartInstance) this.chartInstance.destroy();
+
+    const labels = this.cachedChartData.map(d => `${d.part_code}`);
+    const availData = this.cachedChartData.map(d => d.total_available);
+    const inData = this.cachedChartData.map(d => d.total_in);
+
+    this.chartInstance = new Chart(ctx, {
+      type: type,
+      data: {
+        labels,
+        datasets: type === "bar" ? [
+          { label: "Tồn khả dụng (pcs)", data: availData, backgroundColor: "#1d4ed8", borderRadius: 6 },
+          { label: "Tổng đã nhập (pcs)", data: inData, backgroundColor: "#93c5fd", borderRadius: 6 }
+        ] : [
+          {
+            label: "Tồn khả dụng (pcs)",
+            data: availData,
+            backgroundColor: ["#1d4ed8", "#16a34a", "#eab308", "#dc2626", "#7c3aed"]
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: "bottom" } }
+      }
+    });
+  },
+
+  // Tab: Quản lý nhập kho
+  async renderStockIn(container) {
+    const txs = await ApiClient.request("/api/inventory/transactions?tx_type=IN");
+    container.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-4">Tạo phiếu nhập kho mới</h3>
+          <form onsubmit="WarehouseModule.submitStockIn(event)" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Số LOTNO *</label>
+              <input id="inLotNo" required placeholder="VD: LOT261201-01" class="w-full px-3 py-2 border rounded-lg text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Mã sản phẩm *</label>
+              <select id="inPartCode" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+                <option value="NS-CBL-101">NS-CBL-101 - Dây cáp cảm biến ABS</option>
+                <option value="NS-HRN-205">NS-HRN-205 - Bộ dây dẫn động cơ</option>
+                <option value="NS-CON-309">NS-CON-309 - Đầu nối 12-Pin</option>
+                <option value="NS-WIR-412">NS-WIR-412 - Cáp chịu nhiệt EV</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Số lượng (pcs) *</label>
+                <input id="inQty" type="number" min="1" required value="500" class="w-full px-3 py-2 border rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Vị trí lưu kho</label>
+                <input id="inLocation" value="KỆ-A02" class="w-full px-3 py-2 border rounded-lg text-sm" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Trạng thái kiểm định ban đầu</label>
+              <select id="inQcStatus" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+                <option value="OK">ĐẠT (OK - Cho phép xuất)</option>
+                <option value="HOLD">CHỜ QC (HOLD - Tạm khóa xuất)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú nhập kho</label>
+              <input id="inNote" placeholder="Ca sản xuất, chuyền lắp ráp..." class="w-full px-3 py-2 border rounded-lg text-sm" />
+            </div>
+            <button type="submit" class="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-sm font-semibold">
+              Xác nhận nhập kho
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-3">Lịch sử phiếu nhập kho gần đây</h3>
+          <div class="table-responsive border border-slate-200 rounded-lg">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã phiếu</th>
+                  <th>Số LOTNO</th>
+                  <th>Mã sản phẩm</th>
+                  <th>Số lượng</th>
+                  <th>Người nhập</th>
+                  <th>Thời gian</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${txs.map(t => `
+                  <tr>
+                    <td class="font-mono text-xs font-bold text-blue-700">${t.tx_code}</td>
+                    <td class="font-semibold">${t.lot_no}</td>
+                    <td>${t.part_code}</td>
+                    <td class="font-bold text-emerald-700">+${t.qty.toLocaleString()}</td>
+                    <td>${t.operator}</td>
+                    <td class="text-xs text-slate-500">${t.created_at}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  async submitStockIn(e) {
+    e.preventDefault();
+    try {
+      const res = await ApiClient.request("/api/inventory/stock-in", {
+        method: "POST",
+        body: JSON.stringify({
+          lot_no: document.getElementById("inLotNo").value,
+          part_code: document.getElementById("inPartCode").value,
+          qty: parseInt(document.getElementById("inQty").value, 10),
+          location: document.getElementById("inLocation").value,
+          qc_status: document.getElementById("inQcStatus").value,
+          note: document.getElementById("inNote").value
+        })
+      });
+      showToast(res.message);
+      this.renderStockIn(document.getElementById("tabContent"));
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+
+  // Tab: Quản lý xuất hàng & chế độ xuất
+  async renderStockOut(container) {
+    const [txs, invData, orders] = await Promise.all([
+      ApiClient.request("/api/inventory/transactions?tx_type=OUT"),
+      ApiClient.request("/api/inventory/lots"),
+      ApiClient.request("/api/orders")
+    ]);
+    const validLots = invData.lots.filter(l => l.qty_available > 0);
+
+    container.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-4">Lập lệnh xuất hàng</h3>
+          <form onsubmit="WarehouseModule.submitStockOut(event)" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Chế độ xuất kho</label>
+              <select id="outMode" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+                <option value="FIFO (Nhập trước xuất trước)">FIFO (Nhập trước xuất trước)</option>
+                <option value="Chỉ định LOTNO">Chỉ định LOTNO cụ thể</option>
+                <option value="Xuất gấp theo PO">Xuất gấp theo đơn hàng PO</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Chọn lô hàng (LOTNO) *</label>
+              <select id="outLotNo" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+                ${validLots.map(l => `<option value="${l.lot_no}">${l.lot_no} (${l.part_code} - Tồn: ${l.qty_available} - QC: ${l.qc_status})</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Đơn hàng / PO liên kết</label>
+              <select id="outPo" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+                <option value="">-- Xuất nội bộ / Không theo PO --</option>
+                ${orders.map(o => `<option value="${o.po_number}">${o.po_number} - ${o.customer_name}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Số lượng xuất (pcs) *</label>
+              <input id="outQty" type="number" min="1" required value="200" class="w-full px-3 py-2 border rounded-lg text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Ghi chú xuất hàng</label>
+              <input id="outNote" placeholder="Biển số xe, người nhận..." class="w-full px-3 py-2 border rounded-lg text-sm" />
+            </div>
+            <button type="submit" class="w-full py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-sm font-semibold">
+              Xác nhận xuất kho
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-3">Danh sách phiếu xuất hàng</h3>
+          <div class="table-responsive border border-slate-200 rounded-lg">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã phiếu</th>
+                  <th>Số LOTNO</th>
+                  <th>Số lượng</th>
+                  <th>Đơn hàng PO</th>
+                  <th>Chế độ xuất</th>
+                  <th>Thời gian</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${txs.map(t => `
+                  <tr>
+                    <td class="font-mono text-xs font-bold text-orange-700">${t.tx_code}</td>
+                    <td class="font-semibold">${t.lot_no}</td>
+                    <td class="font-bold text-orange-700">-${t.qty.toLocaleString()}</td>
+                    <td>${t.po_number || '-'}</td>
+                    <td class="text-xs">${t.export_mode}</td>
+                    <td class="text-xs text-slate-500">${t.created_at}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  async submitStockOut(e) {
+    e.preventDefault();
+    try {
+      const res = await ApiClient.request("/api/inventory/stock-out", {
+        method: "POST",
+        body: JSON.stringify({
+          lot_no: document.getElementById("outLotNo").value,
+          qty: parseInt(document.getElementById("outQty").value, 10),
+          po_number: document.getElementById("outPo").value,
+          export_mode: document.getElementById("outMode").value,
+          note: document.getElementById("outNote").value
+        })
+      });
+      showToast(res.message);
+      this.renderStockOut(document.getElementById("tabContent"));
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+
+  // Tab: Hàng hỏng & nhập lại kho
+  async renderDamaged(container) {
+    const [items, invData] = await Promise.all([
+      ApiClient.request("/api/inventory/damaged"),
+      ApiClient.request("/api/inventory/lots")
+    ]);
+
+    container.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-4">Báo cáo hàng hỏng cần làm lại</h3>
+          <form onsubmit="WarehouseModule.submitDamaged(event)" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Số LOTNO phát sinh lỗi *</label>
+              <select id="dmgLotNo" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+                ${invData.lots.map(l => `<option value="${l.lot_no}">${l.lot_no} (${l.part_code} - Tồn: ${l.qty_available})</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Số lượng hàng hỏng (pcs) *</label>
+              <input id="dmgQty" type="number" min="1" required value="10" class="w-full px-3 py-2 border rounded-lg text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Nguyên nhân hư hỏng *</label>
+              <input id="dmgReason" required placeholder="VD: Bẹp vỏ thùng, xước đầu nối..." class="w-full px-3 py-2 border rounded-lg text-sm" />
+            </div>
+            <button type="submit" class="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-sm font-semibold">
+              Ghi nhận hàng hỏng
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-3">Theo dõi làm lại (Rework) & Nhập lại kho</h3>
+          <div class="table-responsive border border-slate-200 rounded-lg">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã phiếu</th>
+                  <th>Số LOTNO</th>
+                  <th>SL Hỏng</th>
+                  <th>Đã nhập lại</th>
+                  <th>Lý do lỗi</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.map(item => {
+                  const remain = item.qty_damaged - item.qty_reworked;
+                  return `
+                  <tr>
+                    <td class="font-mono text-xs font-bold">${item.case_code}</td>
+                    <td class="font-semibold">${item.lot_no}</td>
+                    <td class="text-rose-600 font-bold">${item.qty_damaged}</td>
+                    <td class="text-emerald-600 font-bold">${item.qty_reworked}</td>
+                    <td class="text-xs">${item.defect_reason}</td>
+                    <td><span class="badge ${remain === 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${item.status}</span></td>
+                    <td>
+                      ${remain > 0 ? `<button onclick="WarehouseModule.reworkReturn(${item.id}, ${remain})" class="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs font-medium hover:bg-emerald-700">Nhập lại (${remain})</button>` : '<span class="text-xs text-slate-400">Hoàn tất</span>'}
+                    </td>
+                  </tr>
+                `}).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  async submitDamaged(e) {
+    e.preventDefault();
+    try {
+      const res = await ApiClient.request("/api/inventory/damaged", {
+        method: "POST",
+        body: JSON.stringify({
+          lot_no: document.getElementById("dmgLotNo").value,
+          part_code: "",
+          qty_damaged: parseInt(document.getElementById("dmgQty").value, 10),
+          defect_reason: document.getElementById("dmgReason").value
+        })
+      });
+      showToast(res.message);
+      this.renderDamaged(document.getElementById("tabContent"));
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+
+  async reworkReturn(caseId, maxQty) {
+    const val = prompt(`Nhập số lượng hàng đã làm lại đạt chuẩn để nhập lại kho (Tối đa ${maxQty} pcs):`, maxQty);
+    if (!val) return;
+    try {
+      const res = await ApiClient.request("/api/inventory/damaged/rework-return", {
+        method: "POST",
+        body: JSON.stringify({ case_id: caseId, qty_reworked: parseInt(val, 10) })
+      });
+      showToast(res.message);
+      this.renderDamaged(document.getElementById("tabContent"));
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+};
