@@ -93,17 +93,21 @@ const QcModule = {
       <div class="space-y-5">
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div class="flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="simStatusDot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
               <h3 class="text-base font-bold text-slate-800">Giám sát Máy đo lực phá (PULL-TESTER-01)</h3>
+              <span id="simStatusBadge" class="badge bg-emerald-100 text-emerald-800">ĐANG CHẠY</span>
             </div>
             <p class="text-xs text-slate-500 mt-1">Máy đo tự động gửi dữ liệu về SQLite mỗi <strong>10 giây/lần</strong>. Tự động đánh giá OK / NG theo Master.</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="QcModule.triggerInstantTest()" class="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold">
+            <button id="toggleSimBtn" type="button" onclick="QcModule.toggleForceSimulator()" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold">
+              Tắt máy đo lực
+            </button>
+            <button type="button" onclick="QcModule.triggerInstantTest()" class="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold">
               Đo thử tức thì ngay
             </button>
-            <button onclick="QcModule.refreshForceData()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">
+            <button type="button" onclick="QcModule.refreshForceData()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">
               Làm mới dữ liệu
             </button>
           </div>
@@ -149,6 +153,43 @@ const QcModule = {
     }, 5000);
   },
 
+  updateSimulatorUI(isRunning) {
+    const btn = document.getElementById("toggleSimBtn");
+    const dot = document.getElementById("simStatusDot");
+    const badge = document.getElementById("simStatusBadge");
+
+    if (btn) {
+      btn.textContent = isRunning ? "Tắt máy đo lực" : "Bật máy đo lực";
+      btn.className = isRunning
+        ? "px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold"
+        : "px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold";
+    }
+    if (dot) {
+      dot.className = isRunning
+        ? "w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"
+        : "w-2.5 h-2.5 rounded-full bg-slate-400";
+    }
+    if (badge) {
+      badge.textContent = isRunning ? "ĐANG CHẠY" : "ĐÃ TẮT";
+      badge.className = isRunning
+        ? "badge bg-emerald-100 text-emerald-800"
+        : "badge bg-slate-200 text-slate-700";
+    }
+  },
+
+  async toggleForceSimulator() {
+    try {
+      const res = await ApiClient.request("/api/qc/force-simulator/toggle", {
+        method: "POST"
+      });
+      this.updateSimulatorUI(Boolean(res.running));
+      showToast(res.message || (res.running ? "Đã bật máy đo lực" : "Đã tắt máy đo lực"));
+      await this.refreshForceData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+
   async triggerInstantTest() {
     try {
       const res = await ApiClient.request("/api/qc/force-simulator/trigger-now", { method: "POST" });
@@ -162,6 +203,10 @@ const QcModule = {
   async refreshForceData() {
     try {
       const data = await ApiClient.request("/api/qc/force-data?limit=20");
+      if (data && data.simulator) {
+        this.updateSimulatorUI(Boolean(data.simulator.running));
+      }
+
       const tbody = document.getElementById("forceTableBody");
       if (!tbody) return;
 

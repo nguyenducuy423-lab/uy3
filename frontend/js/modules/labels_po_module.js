@@ -152,10 +152,32 @@ const LabelsPoModule = {
   },
 
   // Tab: Đơn hàng / PO / Khách hàng
-  async renderOrders(container) {
+async renderOrders(container) {
     const user = ApiClient.getUser();
     const canAdd = user && (user.role === "admin" || user.role === "warehouse");
-    const orders = await ApiClient.request("/api/orders");
+
+    const [ordersRes, partsRes] = await Promise.all([
+      ApiClient.request("/api/orders"),
+      canAdd ? ApiClient.getPackagingParts().catch(() => []) : Promise.resolve([])
+    ]);
+
+    const orders = Array.isArray(ordersRes)
+      ? ordersRes
+      : (ordersRes.items || ordersRes.data || []);
+
+    const parts = Array.isArray(partsRes)
+      ? partsRes
+      : (partsRes.items || partsRes.data || []);
+
+    const poPartOptionsHtml = parts.length
+      ? parts
+          .map((item) => {
+            const code = (item.part_code || "").trim();
+            const name = (item.part_name || "").trim();
+            return `<option value="${code}">${name ? `${code} - ${name}` : code}</option>`;
+          })
+          .join("")
+      : `<option value="">-- Không có mã sản phẩm --</option>`;
 
     container.innerHTML = `
       <div class="space-y-5">
@@ -165,11 +187,8 @@ const LabelsPoModule = {
           <form onsubmit="LabelsPoModule.createOrder(event)" class="grid grid-cols-1 md:grid-cols-5 gap-3">
             <input id="poNum" required placeholder="Số PO (VD: PO-2026-9901)" class="px-3 py-2 border rounded-lg text-sm" />
             <input id="poCust" required placeholder="Tên khách hàng" class="px-3 py-2 border rounded-lg text-sm" />
-            <select id="poPart" class="px-3 py-2 border rounded-lg text-sm bg-white">
-              <option value="NS-CBL-101">NS-CBL-101</option>
-              <option value="NS-HRN-205">NS-HRN-205</option>
-              <option value="NS-CON-309">NS-CON-309</option>
-              <option value="NS-WIR-412">NS-WIR-412</option>
+            <select id="poPart" required class="px-3 py-2 border rounded-lg text-sm bg-white">
+              ${poPartOptionsHtml}
             </select>
             <input id="poQty" type="number" min="1" required placeholder="Số lượng đặt" class="px-3 py-2 border rounded-lg text-sm" />
             <div class="flex gap-2">
@@ -222,6 +241,7 @@ const LabelsPoModule = {
       </div>
     `;
   },
+  
 
   async createOrder(e) {
     e.preventDefault();

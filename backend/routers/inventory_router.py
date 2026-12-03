@@ -104,6 +104,8 @@ def get_transactions(tx_type: str = "", user=Depends(require_roles(["admin", "wa
     conn.close()
     return [dict(r) for r in rows]
 
+
+
 @router.post("/stock-in")
 def create_stock_in(req: StockInReq, user=Depends(require_roles(["admin", "warehouse"]))):
     if req.qty <= 0:
@@ -133,6 +135,27 @@ def create_stock_in(req: StockInReq, user=Depends(require_roles(["admin", "wareh
     conn.commit()
     conn.close()
     return {"message": f"Nhập kho thành công {req.qty} pcs vào lô {req.lot_no} (Mã phiếu: {tx_code})"}
+
+
+@router.get("/packaging-parts")
+def get_packaging_parts(user=Depends(require_roles(["admin", "warehouse", "qc"]))):
+    conn = get_db()
+    rows = conn.execute(
+        """
+        SELECT DISTINCT part_code, part_name
+        FROM packaging_master
+        WHERE part_code IS NOT NULL AND TRIM(part_code) != ''
+        ORDER BY part_code ASC
+        """
+    ).fetchall()
+    conn.close()
+    return [
+        {
+            "part_code": r["part_code"].strip(),
+            "part_name": (r["part_name"] or "").strip(),
+        }
+        for r in rows
+    ]
 
 # 4. Quản lý xuất hàng & chế độ xuất (Admin, NV Kho)
 @router.post("/stock-out")
@@ -241,3 +264,4 @@ def rework_return(req: ReworkReturnReq, user=Depends(require_roles(["admin", "wa
     conn.commit()
     conn.close()
     return {"message": f"Đã nhập lại kho {req.qty_reworked} pcs đạt chuẩn sau khi làm lại!"}
+

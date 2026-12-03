@@ -42,6 +42,10 @@ const ApiClient = {
       throw new Error(data.detail || "Có lỗi xảy ra khi xử lý yêu cầu");
     }
     return data;
+  },
+  // Chỉnh lại đường dẫn này cho khớp prefix của router trong backend/routers/inventory_router.py
+  async getPackagingParts() {
+    return await this.request("/api/inventory/packaging-parts");
   }
 };
 

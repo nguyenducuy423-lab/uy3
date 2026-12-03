@@ -128,8 +128,23 @@ const WarehouseModule = {
   },
 
   // Tab: Quản lý nhập kho
-  async renderStockIn(container) {
-    const txs = await ApiClient.request("/api/inventory/transactions?tx_type=IN");
+async renderStockIn(container) {
+    const [txsRes, partsRes] = await Promise.all([
+      ApiClient.request("/api/inventory/transactions?tx_type=IN"),
+      ApiClient.getPackagingParts().catch(() => [])
+    ]);
+
+    const txs = Array.isArray(txsRes) ? txsRes : (txsRes.items || txsRes.data || []);
+    const parts = Array.isArray(partsRes) ? partsRes : (partsRes.items || partsRes.data || []);
+
+    const partOptionsHtml = parts.length
+      ? parts.map((item) => {
+          const code = (item.part_code || "").trim();
+          const name = (item.part_name || "").trim();
+          return `<option value="${code}">${name ? `${code} - ${name}` : code}</option>`;
+        }).join("")
+      : `<option value="">-- Không có mã sản phẩm --</option>`;
+
     container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
@@ -141,11 +156,8 @@ const WarehouseModule = {
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">Mã sản phẩm *</label>
-              <select id="inPartCode" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
-                <option value="NS-CBL-101">NS-CBL-101 - Dây cáp cảm biến ABS</option>
-                <option value="NS-HRN-205">NS-HRN-205 - Bộ dây dẫn động cơ</option>
-                <option value="NS-CON-309">NS-CON-309 - Đầu nối 12-Pin</option>
-                <option value="NS-WIR-412">NS-WIR-412 - Cáp chịu nhiệt EV</option>
+              <select id="inPartCode" required class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+                ${partOptionsHtml}
               </select>
             </div>
             <div class="grid grid-cols-2 gap-2">
@@ -195,7 +207,7 @@ const WarehouseModule = {
                     <td class="font-mono text-xs font-bold text-blue-700">${t.tx_code}</td>
                     <td class="font-semibold">${t.lot_no}</td>
                     <td>${t.part_code}</td>
-                    <td class="font-bold text-emerald-700">+${t.qty.toLocaleString()}</td>
+                    <td class="font-bold text-emerald-700">+${Number(t.qty).toLocaleString()}</td>
                     <td>${t.operator}</td>
                     <td class="text-xs text-slate-500">${t.created_at}</td>
                   </tr>
@@ -223,7 +235,7 @@ const WarehouseModule = {
         })
       });
       showToast(res.message);
-      this.renderStockIn(document.getElementById("tabContent"));
+      WarehouseModule.renderStockIn(document.getElementById("tabContent"));
     } catch (err) {
       showToast(err.message, true);
     }

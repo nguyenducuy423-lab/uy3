@@ -12,13 +12,38 @@ SIMULATOR_STATE = {
     "ng_rate": 0.12  # 12% tỷ lệ giả lập vượt ngưỡng để QC dễ quan sát cảnh báo
 }
 
+
+def get_simulator_status() -> dict:
+    return {
+        "running": bool(SIMULATOR_STATE["running"]),
+        "interval_seconds": SIMULATOR_STATE["interval_seconds"],
+        "machine_id": SIMULATOR_STATE["machine_id"],
+        "active_lot": SIMULATOR_STATE["active_lot"],
+        "active_part": SIMULATOR_STATE["active_part"],
+        "ng_rate": SIMULATOR_STATE["ng_rate"],
+    }
+
+
+def set_simulator_running(running: bool) -> dict:
+    SIMULATOR_STATE["running"] = bool(running)
+    return get_simulator_status()
+
+
+def toggle_simulator_running() -> dict:
+    SIMULATOR_STATE["running"] = not bool(SIMULATOR_STATE["running"])
+    return get_simulator_status()
+
+
 def generate_single_measurement():
     conn = get_db()
     cur = conn.cursor()
     lot_no = SIMULATOR_STATE["active_lot"]
     part_code = SIMULATOR_STATE["active_part"]
 
-    master = cur.execute("SELECT min_force_n, max_force_n FROM packaging_master WHERE part_code = ?", (part_code,)).fetchone()
+    master = cur.execute(
+        "SELECT min_force_n, max_force_n FROM packaging_master WHERE part_code = ?",
+        (part_code,)
+    ).fetchone()
     min_spec = master["min_force_n"] if master else 18.0
     max_spec = master["max_force_n"] if master else 32.0
 
@@ -54,6 +79,7 @@ def generate_single_measurement():
         "measured_at": now
     }
 
+
 async def force_machine_background_loop():
     while True:
         await asyncio.sleep(SIMULATOR_STATE["interval_seconds"])
@@ -62,3 +88,4 @@ async def force_machine_background_loop():
                 generate_single_measurement()
             except Exception as e:
                 print(f"[Lỗi giả lập máy đo lực]: {e}")
+                

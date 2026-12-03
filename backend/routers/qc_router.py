@@ -27,6 +27,9 @@ class SimulatorConfigReq(BaseModel):
     active_lot: str
     active_part: str
 
+class SimulatorToggleReq(BaseModel):
+    running: bool | None = None
+
 # Master đóng gói & màu tem (Admin, NV QC)
 @router.get("/master")
 def list_master(user=Depends(require_roles(["admin", "qc"]))):
@@ -76,6 +79,20 @@ def config_simulator(req: SimulatorConfigReq, user=Depends(require_roles(["admin
     SIMULATOR_STATE["active_lot"] = req.active_lot.strip()
     SIMULATOR_STATE["active_part"] = req.active_part.strip()
     return {"message": "Đã cập nhật cấu hình máy đo lực", "simulator": SIMULATOR_STATE}
+
+@router.post("/force-simulator/toggle")
+def toggle_simulator(req: SimulatorToggleReq | None = None, user=Depends(require_roles(["admin", "qc"]))):
+    if req is not None and req.running is not None:
+        SIMULATOR_STATE["running"] = bool(req.running)
+    else:
+        SIMULATOR_STATE["running"] = not bool(SIMULATOR_STATE["running"])
+
+    state_text = "ĐANG CHẠY (10s/lần)" if SIMULATOR_STATE["running"] else "ĐÃ TẮT"
+    return {
+        "message": f"Máy đo lực hiện {state_text}",
+        "running": SIMULATOR_STATE["running"],
+        "simulator": SIMULATOR_STATE
+    }
 
 @router.post("/force-simulator/trigger-now")
 def trigger_now(user=Depends(require_roles(["admin", "qc"]))):
