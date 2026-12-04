@@ -1,19 +1,28 @@
 const WarehouseModule = {
   chartInstance: null,
+  inventoryLots: [],
+  inventoryLotLimit: 10,
+  stockInTxs: [],
+  stockInLimit: 15,
+  stockOutTxs: [],
+  stockOutLimit: 15,
 
   // Tab: Tồn kho sản phẩm / LOTNO + Biểu đồ trực quan
   async renderInventory(container) {
     try {
       const data = await ApiClient.request("/api/inventory/lots");
-      const totalAvail = data.lots.reduce((s, x) => s + x.qty_available, 0);
-      const totalDmg = data.lots.reduce((s, x) => s + x.qty_damaged, 0);
+      this.inventoryLots = Array.isArray(data.lots) ? data.lots : [];
+      this.inventoryLotLimit = 10;
+
+      const totalAvail = this.inventoryLots.reduce((s, x) => s + x.qty_available, 0);
+      const totalDmg = this.inventoryLots.reduce((s, x) => s + x.qty_damaged, 0);
 
       container.innerHTML = `
         <div class="space-y-5">
           <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
               <div class="text-xs text-slate-500 font-medium">Tổng số lô (LOTNO)</div>
-              <div class="text-2xl font-bold text-slate-800 mt-1">${data.lots.length}</div>
+              <div class="text-2xl font-bold text-slate-800 mt-1">${this.inventoryLots.length}</div>
             </div>
             <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
               <div class="text-xs text-slate-500 font-medium">Tồn kho khả dụng</div>
@@ -48,46 +57,87 @@ const WarehouseModule = {
 
           <!-- Bảng chi tiết LOTNO -->
           <div class="bg-white p-4 md:p-6 rounded-xl border border-slate-200 shadow-sm">
-            <h3 class="text-base font-bold text-slate-800 mb-3">Danh sách tồn kho chi tiết theo LOTNO</h3>
-            <div class="table-responsive border border-slate-200 rounded-lg">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Số LOTNO</th>
-                    <th>Mã sản phẩm</th>
-                    <th>Tên linh kiện</th>
-                    <th>Màu tem</th>
-                    <th>Tồn khả dụng</th>
-                    <th>Hàng hỏng</th>
-                    <th>Vị trí kệ</th>
-                    <th>Trạng thái QC</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${data.lots.map(l => `
-                    <tr>
-                      <td class="font-bold text-blue-700">${l.lot_no}</td>
-                      <td class="font-semibold">${l.part_code}</td>
-                      <td>${l.part_name || '-'}</td>
-                      <td><span class="badge text-white" style="background:${l.color_hex || '#475569'}">${l.label_color || '-'}</span></td>
-                      <td class="font-bold text-emerald-700">${l.qty_available.toLocaleString()} pcs</td>
-                      <td class="text-rose-600 font-semibold">${l.qty_damaged}</td>
-                      <td><span class="badge bg-slate-100 text-slate-700">${l.location}</span></td>
-                      <td><span class="badge ${l.qc_status === 'OK' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${l.qc_status}</span></td>
-                    </tr>
-                  `).join("")}
-                </tbody>
-              </table>
-            </div>
+            <h3 class="text-base font-bold text-slate-800 mb-3">Danh sách tồn kho chi tiết theo LOTNO (${this.inventoryLots.length})</h3>
+            <div id="inventoryLotsArea"></div>
           </div>
         </div>
       `;
 
+      this.renderInventoryLotsTable();
       this.cachedChartData = data.chart_data;
       this.renderChart("bar");
     } catch (err) {
       showToast(err.message, true);
     }
+  },
+
+  loadMoreInventoryLots() {
+    this.inventoryLotLimit += 20;
+    this.renderInventoryLotsTable();
+  },
+
+  collapseInventoryLots() {
+    this.inventoryLotLimit = 10;
+    this.renderInventoryLotsTable();
+  },
+
+  renderInventoryLotsTable() {
+    const area = document.getElementById("inventoryLotsArea");
+    if (!area) return;
+
+    const visibleLots = this.inventoryLots.slice(0, this.inventoryLotLimit);
+    const remainingLots = Math.max(0, this.inventoryLots.length - visibleLots.length);
+    const nextStep = Math.min(20, remainingLots);
+
+    area.innerHTML = `
+      <div class="table-responsive border border-slate-200 rounded-lg">
+        <table>
+          <thead>
+            <tr>
+              <th>Số LOTNO</th>
+              <th>Mã sản phẩm</th>
+              <th>Tên linh kiện</th>
+              <th>Màu tem</th>
+              <th>Tồn khả dụng</th>
+              <th>Hàng hỏng</th>
+              <th>Vị trí kệ</th>
+              <th>Trạng thái QC</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${visibleLots.map(l => `
+              <tr>
+                <td class="font-bold text-blue-700">${l.lot_no}</td>
+                <td class="font-semibold">${l.part_code}</td>
+                <td>${l.part_name || '-'}</td>
+                <td><span class="badge text-white" style="background:${l.color_hex || '#475569'}">${l.label_color || '-'}</span></td>
+                <td class="font-bold text-emerald-700">${l.qty_available.toLocaleString()} pcs</td>
+                <td class="text-rose-600 font-semibold">${l.qty_damaged}</td>
+                <td><span class="badge bg-slate-100 text-slate-700">${l.location}</span></td>
+                <td><span class="badge ${l.qc_status === 'OK' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${l.qc_status}</span></td>
+              </tr>
+            `).join("") || `<tr><td colspan="8" class="text-center text-slate-400 py-4">Chưa có dữ liệu tồn kho</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      ${this.inventoryLots.length > 10 ? `
+        <div class="mt-2.5 flex items-center justify-between text-xs text-slate-500">
+          <span>Đang hiển thị <strong>${visibleLots.length}</strong> / ${this.inventoryLots.length} mục</span>
+          <div class="flex gap-2">
+            ${remainingLots > 0 ? `
+              <button type="button" onclick="WarehouseModule.loadMoreInventoryLots()" class="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg border border-blue-200">
+                Xem thêm (+${nextStep} mục)
+              </button>
+            ` : ""}
+            ${this.inventoryLotLimit > 10 ? `
+              <button type="button" onclick="WarehouseModule.collapseInventoryLots()" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+                Thu gọn
+              </button>
+            ` : ""}
+          </div>
+        </div>
+      ` : ""}
+    `;
   },
 
   switchChartType() {
@@ -128,13 +178,14 @@ const WarehouseModule = {
   },
 
   // Tab: Quản lý nhập kho
-async renderStockIn(container) {
+  async renderStockIn(container) {
     const [txsRes, partsRes] = await Promise.all([
       ApiClient.request("/api/inventory/transactions?tx_type=IN"),
       ApiClient.getPackagingParts().catch(() => [])
     ]);
 
-    const txs = Array.isArray(txsRes) ? txsRes : (txsRes.items || txsRes.data || []);
+    this.stockInTxs = Array.isArray(txsRes) ? txsRes : (txsRes.items || txsRes.data || []);
+    this.stockInLimit = 15;
     const parts = Array.isArray(partsRes) ? partsRes : (partsRes.items || partsRes.data || []);
 
     const partOptionsHtml = parts.length
@@ -188,35 +239,77 @@ async renderStockIn(container) {
         </div>
 
         <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <h3 class="text-base font-bold text-slate-800 mb-3">Lịch sử phiếu nhập kho gần đây</h3>
-          <div class="table-responsive border border-slate-200 rounded-lg">
-            <table>
-              <thead>
-                <tr>
-                  <th>Mã phiếu</th>
-                  <th>Số LOTNO</th>
-                  <th>Mã sản phẩm</th>
-                  <th>Số lượng</th>
-                  <th>Người nhập</th>
-                  <th>Thời gian</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${txs.map(t => `
-                  <tr>
-                    <td class="font-mono text-xs font-bold text-blue-700">${t.tx_code}</td>
-                    <td class="font-semibold">${t.lot_no}</td>
-                    <td>${t.part_code}</td>
-                    <td class="font-bold text-emerald-700">+${Number(t.qty).toLocaleString()}</td>
-                    <td>${t.operator}</td>
-                    <td class="text-xs text-slate-500">${t.created_at}</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
+          <h3 class="text-base font-bold text-slate-800 mb-3">Lịch sử phiếu nhập kho gần đây (${this.stockInTxs.length})</h3>
+          <div id="stockInHistoryArea"></div>
         </div>
       </div>
+    `;
+
+    this.renderStockInTable();
+  },
+
+  loadMoreStockIn() {
+    this.stockInLimit += 20;
+    this.renderStockInTable();
+  },
+
+  collapseStockIn() {
+    this.stockInLimit = 15;
+    this.renderStockInTable();
+  },
+
+  renderStockInTable() {
+    const area = document.getElementById("stockInHistoryArea");
+    if (!area) return;
+
+    const visibleTxs = this.stockInTxs.slice(0, this.stockInLimit);
+    const remainingTxs = Math.max(0, this.stockInTxs.length - visibleTxs.length);
+    const nextStep = Math.min(20, remainingTxs);
+
+    area.innerHTML = `
+      <div class="table-responsive border border-slate-200 rounded-lg">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã phiếu</th>
+              <th>Số LOTNO</th>
+              <th>Mã sản phẩm</th>
+              <th>Số lượng</th>
+              <th>Người nhập</th>
+              <th>Thời gian</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${visibleTxs.map(t => `
+              <tr>
+                <td class="font-mono text-xs font-bold text-blue-700">${t.tx_code}</td>
+                <td class="font-semibold">${t.lot_no}</td>
+                <td>${t.part_code}</td>
+                <td class="font-bold text-emerald-700">+${Number(t.qty).toLocaleString()}</td>
+                <td>${t.operator}</td>
+                <td class="text-xs text-slate-500">${t.created_at}</td>
+              </tr>
+            `).join("") || `<tr><td colspan="6" class="text-center text-slate-400 py-4">Chưa có phiếu nhập kho</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      ${this.stockInTxs.length > 15 ? `
+        <div class="mt-2.5 flex items-center justify-between text-xs text-slate-500">
+          <span>Đang hiển thị <strong>${visibleTxs.length}</strong> / ${this.stockInTxs.length} mục</span>
+          <div class="flex gap-2">
+            ${remainingTxs > 0 ? `
+              <button type="button" onclick="WarehouseModule.loadMoreStockIn()" class="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg border border-blue-200">
+                Xem thêm (+${nextStep} mục)
+              </button>
+            ` : ""}
+            ${this.stockInLimit > 15 ? `
+              <button type="button" onclick="WarehouseModule.collapseStockIn()" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+                Thu gọn
+              </button>
+            ` : ""}
+          </div>
+        </div>
+      ` : ""}
     `;
   },
 
@@ -243,11 +336,13 @@ async renderStockIn(container) {
 
   // Tab: Quản lý xuất hàng & chế độ xuất
   async renderStockOut(container) {
-    const [txs, invData, orders] = await Promise.all([
+    const [txsRes, invData, orders] = await Promise.all([
       ApiClient.request("/api/inventory/transactions?tx_type=OUT"),
       ApiClient.request("/api/inventory/lots"),
       ApiClient.request("/api/orders")
     ]);
+    this.stockOutTxs = Array.isArray(txsRes) ? txsRes : (txsRes.items || txsRes.data || []);
+    this.stockOutLimit = 15;
     const validLots = invData.lots.filter(l => l.qty_available > 0);
 
     container.innerHTML = `
@@ -291,35 +386,77 @@ async renderStockIn(container) {
         </div>
 
         <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <h3 class="text-base font-bold text-slate-800 mb-3">Danh sách phiếu xuất hàng</h3>
-          <div class="table-responsive border border-slate-200 rounded-lg">
-            <table>
-              <thead>
-                <tr>
-                  <th>Mã phiếu</th>
-                  <th>Số LOTNO</th>
-                  <th>Số lượng</th>
-                  <th>Đơn hàng PO</th>
-                  <th>Chế độ xuất</th>
-                  <th>Thời gian</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${txs.map(t => `
-                  <tr>
-                    <td class="font-mono text-xs font-bold text-orange-700">${t.tx_code}</td>
-                    <td class="font-semibold">${t.lot_no}</td>
-                    <td class="font-bold text-orange-700">-${t.qty.toLocaleString()}</td>
-                    <td>${t.po_number || '-'}</td>
-                    <td class="text-xs">${t.export_mode}</td>
-                    <td class="text-xs text-slate-500">${t.created_at}</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
+          <h3 class="text-base font-bold text-slate-800 mb-3">Danh sách phiếu xuất hàng (${this.stockOutTxs.length})</h3>
+          <div id="stockOutHistoryArea"></div>
         </div>
       </div>
+    `;
+
+    this.renderStockOutTable();
+  },
+
+  loadMoreStockOut() {
+    this.stockOutLimit += 20;
+    this.renderStockOutTable();
+  },
+
+  collapseStockOut() {
+    this.stockOutLimit = 15;
+    this.renderStockOutTable();
+  },
+
+  renderStockOutTable() {
+    const area = document.getElementById("stockOutHistoryArea");
+    if (!area) return;
+
+    const visibleTxs = this.stockOutTxs.slice(0, this.stockOutLimit);
+    const remainingTxs = Math.max(0, this.stockOutTxs.length - visibleTxs.length);
+    const nextStep = Math.min(20, remainingTxs);
+
+    area.innerHTML = `
+      <div class="table-responsive border border-slate-200 rounded-lg">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã phiếu</th>
+              <th>Số LOTNO</th>
+              <th>Số lượng</th>
+              <th>Đơn hàng PO</th>
+              <th>Chế độ xuất</th>
+              <th>Thời gian</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${visibleTxs.map(t => `
+              <tr>
+                <td class="font-mono text-xs font-bold text-orange-700">${t.tx_code}</td>
+                <td class="font-semibold">${t.lot_no}</td>
+                <td class="font-bold text-orange-700">-${Number(t.qty).toLocaleString()}</td>
+                <td>${t.po_number || '-'}</td>
+                <td class="text-xs">${t.export_mode}</td>
+                <td class="text-xs text-slate-500">${t.created_at}</td>
+              </tr>
+            `).join("") || `<tr><td colspan="6" class="text-center text-slate-400 py-4">Chưa có phiếu xuất hàng</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      ${this.stockOutTxs.length > 15 ? `
+        <div class="mt-2.5 flex items-center justify-between text-xs text-slate-500">
+          <span>Đang hiển thị <strong>${visibleTxs.length}</strong> / ${this.stockOutTxs.length} mục</span>
+          <div class="flex gap-2">
+            ${remainingTxs > 0 ? `
+              <button type="button" onclick="WarehouseModule.loadMoreStockOut()" class="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg border border-blue-200">
+                Xem thêm (+${nextStep} mục)
+              </button>
+            ` : ""}
+            ${this.stockOutLimit > 15 ? `
+              <button type="button" onclick="WarehouseModule.collapseStockOut()" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+                Thu gọn
+              </button>
+            ` : ""}
+          </div>
+        </div>
+      ` : ""}
     `;
   },
 

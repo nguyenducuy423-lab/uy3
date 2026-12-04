@@ -1,6 +1,8 @@
 const QcModule = {
   forceChart: null,
   pollTimer: null,
+  forceMeasurements: [],
+  forceLimit: 10,
 
   // Tab: Master đóng gói & màu tem
   async renderMaster(container) {
@@ -89,6 +91,8 @@ const QcModule = {
 
   // Tab: Dữ liệu máy đo lực phá (Tự động cập nhật 10 giây/lần từ Backend Python)
   async renderForceMachine(container) {
+    this.forceLimit = 10;
+
     container.innerHTML = `
       <div class="space-y-5">
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -121,7 +125,7 @@ const QcModule = {
         </div>
 
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <h4 class="text-sm font-bold text-slate-700 mb-3">Nhật ký kết quả đo lực mới nhất</h4>
+          <h4 class="text-sm font-bold text-slate-700 mb-3">Nhật ký kết quả đo lực mới nhất <span id="forceTotalBadge"></span></h4>
           <div class="table-responsive border border-slate-200 rounded-lg">
             <table>
               <thead>
@@ -138,6 +142,7 @@ const QcModule = {
               <tbody id="forceTableBody"></tbody>
             </table>
           </div>
+          <div id="forcePaginationBar"></div>
         </div>
       </div>
     `;
@@ -151,6 +156,63 @@ const QcModule = {
         clearInterval(this.pollTimer);
       }
     }, 5000);
+  },
+
+  loadMoreForce() {
+    this.forceLimit += 20;
+    this.renderForceTable();
+  },
+
+  collapseForce() {
+    this.forceLimit = 10;
+    this.renderForceTable();
+  },
+
+  renderForceTable() {
+    const tbody = document.getElementById("forceTableBody");
+    const paginationBar = document.getElementById("forcePaginationBar");
+    const totalBadge = document.getElementById("forceTotalBadge");
+    if (!tbody) return;
+
+    if (totalBadge) {
+      totalBadge.textContent = `(${this.forceMeasurements.length})`;
+    }
+
+    const visibleRows = this.forceMeasurements.slice(0, this.forceLimit);
+    const remainingRows = Math.max(0, this.forceMeasurements.length - visibleRows.length);
+    const nextStep = Math.min(20, remainingRows);
+
+    tbody.innerHTML = visibleRows.map(m => `
+      <tr>
+        <td class="text-xs font-mono text-slate-600">${m.measured_at}</td>
+        <td class="font-semibold">${m.machine_id}</td>
+        <td class="text-blue-700 font-semibold">${m.lot_no}</td>
+        <td>${m.part_code}</td>
+        <td class="font-bold text-base ${m.result === 'OK' ? 'text-emerald-700' : 'text-rose-600'}">${m.peak_force_n.toFixed(2)} N</td>
+        <td class="text-xs text-slate-500">${m.min_spec_n}N - ${m.max_spec_n}N</td>
+        <td><span class="badge ${m.result === 'OK' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${m.result === 'OK' ? 'ĐẠT (OK)' : 'LỖI (NG)'}</span></td>
+      </tr>
+    `).join("") || `<tr><td colspan="7" class="text-center text-slate-400 py-4">Chưa có dữ liệu đo lực</td></tr>`;
+
+    if (paginationBar) {
+      paginationBar.innerHTML = this.forceMeasurements.length > 10 ? `
+        <div class="mt-2.5 flex items-center justify-between text-xs text-slate-500">
+          <span>Đang hiển thị <strong>${visibleRows.length}</strong> / ${this.forceMeasurements.length} mục</span>
+          <div class="flex gap-2">
+            ${remainingRows > 0 ? `
+              <button type="button" onclick="QcModule.loadMoreForce()" class="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg border border-blue-200">
+                Xem thêm (+${nextStep} mục)
+              </button>
+            ` : ""}
+            ${this.forceLimit > 10 ? `
+              <button type="button" onclick="QcModule.collapseForce()" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+                Thu gọn
+              </button>
+            ` : ""}
+          </div>
+        </div>
+      ` : "";
+    }
   },
 
   updateSimulatorUI(isRunning) {
@@ -202,27 +264,15 @@ const QcModule = {
 
   async refreshForceData() {
     try {
-      const data = await ApiClient.request("/api/qc/force-data?limit=20");
+      const data = await ApiClient.request("/api/qc/force-data?limit=100");
       if (data && data.simulator) {
         this.updateSimulatorUI(Boolean(data.simulator.running));
       }
 
-      const tbody = document.getElementById("forceTableBody");
-      if (!tbody) return;
+      this.forceMeasurements = Array.isArray(data.measurements) ? data.measurements : [];
+      this.renderForceTable();
 
-      tbody.innerHTML = data.measurements.map(m => `
-        <tr>
-          <td class="text-xs font-mono text-slate-600">${m.measured_at}</td>
-          <td class="font-semibold">${m.machine_id}</td>
-          <td class="text-blue-700 font-semibold">${m.lot_no}</td>
-          <td>${m.part_code}</td>
-          <td class="font-bold text-base ${m.result === 'OK' ? 'text-emerald-700' : 'text-rose-600'}">${m.peak_force_n.toFixed(2)} N</td>
-          <td class="text-xs text-slate-500">${m.min_spec_n}N - ${m.max_spec_n}N</td>
-          <td><span class="badge ${m.result === 'OK' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${m.result === 'OK' ? 'ĐẠT (OK)' : 'LỖI (NG)'}</span></td>
-        </tr>
-      `).join("");
-
-      const ordered = [...data.measurements].reverse();
+      const ordered = [...this.forceMeasurements.slice(0, 20)].reverse();
       const ctx = document.getElementById("forceChartCanvas");
       if (!ctx) return;
       if (this.forceChart) this.forceChart.destroy();
@@ -253,3 +303,4 @@ const QcModule = {
     }
   }
 };
+
